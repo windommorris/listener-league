@@ -16,11 +16,11 @@ main{width:min(760px,100%);margin:auto;padding:28px 20px 48px}.top{display:flex;
 .entry{max-width:440px;margin:auto;background:var(--panel);border:1px solid var(--line);padding:19px;border-radius:16px}.entry label{display:block;text-align:center;font-size:13px;font-weight:800;margin-bottom:12px}
 .input-wrap{display:flex;align-items:center;background:#101712;border:1px solid #526253;border-radius:11px;padding:0 14px}.input-wrap:focus-within{border-color:var(--green);box-shadow:0 0 0 2px #1ed76022}.input-wrap input{width:100%;min-width:0;background:transparent;border:0;outline:0;color:white;font-size:25px;font-weight:850;text-align:center;padding:13px 4px}.input-wrap span{color:var(--muted);font-size:13px}
 button{border:0;border-radius:11px;padding:14px 18px;font-weight:900;cursor:pointer;transition:transform .15s,filter .15s}button:hover{filter:brightness(1.08);transform:translateY(-1px)}button:disabled{opacity:.5;cursor:not-allowed;transform:none}.primary{background:var(--green);color:#102016;width:100%;margin-top:12px}.hint{text-align:center;color:var(--muted);font-size:11px;margin:10px 0 0}
-.result,.finish{max-width:440px;margin:16px auto 0;padding:20px;background:var(--panel);border:1px solid var(--line);border-radius:16px;text-align:center}.points{font-size:60px;line-height:1.1;font-weight:1000;color:var(--green);margin:7px}.scorebar{height:7px;background:#354137;border-radius:8px;overflow:hidden;margin:13px 0}.scorebar span{height:100%;display:block;background:var(--green)}.actual{font-weight:850;margin-top:13px}.muted{color:var(--muted);font-size:12px}.hidden{display:none!important}.finish h2{font-size:52px;color:var(--green);margin:8px}.foot{text-align:center;color:#77847a;font-size:10px;margin-top:25px}.secondary{background:#28352c;color:#e7eee8;border:1px solid #48574b;width:100%;margin-top:9px}
+.result,.finish{max-width:440px;margin:16px auto 0;padding:20px;background:var(--panel);border:1px solid var(--line);border-radius:16px;text-align:center}.points{font-size:60px;line-height:1.1;font-weight:1000;color:var(--green);margin:7px}.scorebar{height:7px;background:#354137;border-radius:8px;overflow:hidden;margin:13px 0}.scorebar span{height:100%;display:block;background:var(--green)}.actual{font-weight:850;margin-top:13px}.muted{color:var(--muted);font-size:12px}.hidden{display:none!important}.finish h2{font-size:52px;color:var(--green);margin:8px}.foot{text-align:center;color:#77847a;font-size:10px;margin-top:25px}.secondary{background:#28352c;color:#e7eee8;border:1px solid #48574b;width:100%;margin-top:9px}.spotify-connect{background:#1ed760;color:#102016;padding:9px 12px;font-size:11px;white-space:nowrap}.spotify-status{font-size:10px;color:var(--muted);text-align:right;margin-top:4px}.avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
 @media(max-width:480px){main{padding:20px 14px 35px}.hero{padding-top:25px}.artist-card{padding:20px 12px}.avatar{width:108px;height:108px}}
 </style></head>
 <body><main>
-<header class="top"><div><div class="brand">♫ LISTENER LEAGUE</div><div class="tag">THE MUSIC KNOWLEDGE GAME</div></div><div class="tag">10 ROUNDS · 1,000 PTS</div></header>
+<header class="top"><div><div class="brand">♫ LISTENER LEAGUE</div><div class="tag">THE MUSIC KNOWLEDGE GAME</div></div><div style="text-align:right"><button class="spotify-connect" id="spotifyConnect">CONNECT SPOTIFY</button><div class="spotify-status" id="spotifyStatus">Artist photos optional</div></div></header>
 <div class="progress"><span id="progress"></span></div>
 <div class="stats"><div class="stat"><small>ROUND</small><b id="round">1 / 10</b></div><div class="stat"><small>TOTAL SCORE</small><b id="total">0</b></div><div class="stat"><small>AVERAGE</small><b id="average">—</b></div></div>
 <section id="game"><div class="hero"><div class="eyebrow">HOW WELL DO YOU KNOW THE CHARTS?</div><h1>Guess the number.</h1><p>Estimate the artist's monthly Spotify listeners.</p></div>
@@ -31,12 +31,174 @@ button{border:0;border-radius:11px;padding:14px 18px;font-weight:900;cursor:poin
 <footer class="foot">Unofficial fan-made prototype. Listener figures are illustrative sample data, not live Spotify statistics. Not affiliated with Spotify.</footer>
 </main>
 <script>
+
+const SPOTIFY_CLIENT_ID = "05e12859c67d4e30a9b869ab5b831479";
+const SPOTIFY_REDIRECT_URI = window.location.origin + window.location.pathname;
+const SPOTIFY_TOKEN_KEY = "ll_spotify_tokens";
+const SPOTIFY_STATE_KEY = "ll_spotify_state";
+const SPOTIFY_VERIFIER_KEY = "ll_spotify_verifier";
+
+function base64url(bytes){
+  return btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+}
+function randomString(size=64){
+  const bytes = crypto.getRandomValues(new Uint8Array(size));
+  return base64url(bytes);
+}
+async function makeChallenge(verifier){
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return base64url(new Uint8Array(digest));
+}
+function getSpotifyTokens(){
+  try { return JSON.parse(sessionStorage.getItem(SPOTIFY_TOKEN_KEY) || "null"); }
+  catch { return null; }
+}
+function saveSpotifyTokens(tokens){
+  sessionStorage.setItem(SPOTIFY_TOKEN_KEY, JSON.stringify(tokens));
+}
+function setSpotifyStatus(message){
+  const el = $("spotifyStatus");
+  if (el) el.textContent = message;
+}
+async function connectSpotify(){
+  const verifier = randomString(64);
+  const challenge = await makeChallenge(verifier);
+  const state = randomString(24);
+  sessionStorage.setItem(SPOTIFY_VERIFIER_KEY, verifier);
+  sessionStorage.setItem(SPOTIFY_STATE_KEY, state);
+  const params = new URLSearchParams({
+    client_id: SPOTIFY_CLIENT_ID,
+    response_type: "code",
+    redirect_uri: SPOTIFY_REDIRECT_URI,
+    state,
+    code_challenge_method: "S256",
+    code_challenge: challenge
+  });
+  window.location.href = "https://accounts.spotify.com/authorize?" + params.toString();
+}
+async function exchangeSpotifyCode(code, returnedState){
+  const expectedState = sessionStorage.getItem(SPOTIFY_STATE_KEY);
+  const verifier = sessionStorage.getItem(SPOTIFY_VERIFIER_KEY);
+  sessionStorage.removeItem(SPOTIFY_STATE_KEY);
+  sessionStorage.removeItem(SPOTIFY_VERIFIER_KEY);
+  if (!expectedState || returnedState !== expectedState || !verifier) {
+    throw new Error("Spotify sign-in could not be verified. Please connect again.");
+  }
+  const body = new URLSearchParams({
+    client_id: SPOTIFY_CLIENT_ID,
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: SPOTIFY_REDIRECT_URI,
+    code_verifier: verifier
+  });
+  const response = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: {"Content-Type":"application/x-www-form-urlencoded"},
+    body
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error_description || "Spotify token exchange failed.");
+  saveSpotifyTokens({
+    access_token:data.access_token,
+    refresh_token:data.refresh_token,
+    expires_at:Date.now() + data.expires_in * 1000
+  });
+}
+async function spotifyAccessToken(){
+  let tokens = getSpotifyTokens();
+  if (!tokens) return null;
+  if (tokens.expires_at > Date.now() + 60000) return tokens.access_token;
+  if (!tokens.refresh_token) {
+    sessionStorage.removeItem(SPOTIFY_TOKEN_KEY);
+    return null;
+  }
+  const body = new URLSearchParams({
+    client_id:SPOTIFY_CLIENT_ID,
+    grant_type:"refresh_token",
+    refresh_token:tokens.refresh_token
+  });
+  const response = await fetch("https://accounts.spotify.com/api/token", {
+    method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    sessionStorage.removeItem(SPOTIFY_TOKEN_KEY);
+    throw new Error("Spotify session expired. Please connect again.");
+  }
+  tokens = {
+    access_token:data.access_token,
+    refresh_token:data.refresh_token || tokens.refresh_token,
+    expires_at:Date.now() + data.expires_in * 1000
+  };
+  saveSpotifyTokens(tokens);
+  return tokens.access_token;
+}
+async function loadSpotifyArtistImage(artistName){
+  const token = await spotifyAccessToken();
+  if (!token) return;
+  const params = new URLSearchParams({q:"artist:" + artistName,type:"artist",limit:"5"});
+  const response = await fetch("https://api.spotify.com/v1/search?" + params.toString(), {
+    headers:{Authorization:"Bearer " + token}
+  });
+  if (response.status === 401) {
+    sessionStorage.removeItem(SPOTIFY_TOKEN_KEY);
+    setSpotifyStatus("Reconnect Spotify to load photos");
+    return;
+  }
+  if (!response.ok) {
+    setSpotifyStatus("Spotify artist lookup unavailable");
+    return;
+  }
+  const data = await response.json();
+  const artistsFound = data.artists && data.artists.items ? data.artists.items : [];
+  const normalize = value => value.toLowerCase().replace(/[^a-z0-9]/g,"");
+  const match = artistsFound.find(a => normalize(a.name) === normalize(artistName)) || artistsFound[0];
+  const image = match && match.images && match.images.length ? match.images[0].url : null;
+  if (image && current && current[0] === artistName) {
+    const avatar = $("avatar");
+    avatar.textContent = "";
+    const img = document.createElement("img");
+    img.src = image;
+    img.alt = artistName;
+    img.referrerPolicy = "no-referrer";
+    avatar.appendChild(img);
+  }
+}
+async function initSpotify(){
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("code");
+  const state = params.get("state");
+  const error = params.get("error");
+  if (code || error) {
+    window.history.replaceState({}, "", SPOTIFY_REDIRECT_URI);
+    if (error) {
+      sessionStorage.removeItem(SPOTIFY_STATE_KEY);
+      sessionStorage.removeItem(SPOTIFY_VERIFIER_KEY);
+      setSpotifyStatus("Spotify authorization was cancelled");
+    } else {
+      try {
+        await exchangeSpotifyCode(code,state);
+        setSpotifyStatus("Spotify connected · photos enabled");
+        if (current) await loadSpotifyArtistImage(current[0]);
+      } catch (err) {
+        setSpotifyStatus(err.message);
+      }
+    }
+  } else if (getSpotifyTokens()) {
+    setSpotifyStatus("Spotify connected · photos enabled");
+    try { if (current) await loadSpotifyArtistImage(current[0]); }
+    catch (err) { setSpotifyStatus(err.message); }
+  }
+}
+
 const artists=[["Justin Bieber",127.91],["Ariana Grande",122.46],["Bruno Mars",122.01],["The Weeknd",120.48],["Rihanna",114.01],["Taylor Swift",99.88],["Drake",96.24],["Lady Gaga",93.9],["Ed Sheeran",93.38],["Bad Bunny",92.66],["Mariah Carey",92.09],["Coldplay",89.26],["Katy Perry",88.16],["SZA",86.63],["Olivia Rodrigo",80.98],["Shakira",79.14],["Michael Jackson",77.42],["Billie Eilish",76.67],["Dua Lipa",73.45],["Eminem",72.67],["Kendrick Lamar",69.67],["Calvin Harris",67.96],["Harry Styles",65.16],["Sabrina Carpenter",61.87],["Post Malone",60.45],["Arctic Monkeys",58.59],["Shawn Mendes",55.46],["Linkin Park",53.87],["Nicki Minaj",43.99],["Tyler, The Creator",38.62]];
 const $=id=>document.getElementById(id);let deck=[],round=0,total=0,scores=[],current,locked=false;
 function start(){deck=[...artists].sort(()=>Math.random()-.5).slice(0,10);round=0;total=0;scores=[];$('game').classList.remove('hidden');$('finish').classList.add('hidden');load()}
 function update(){$('round').textContent=Math.min(round+1,10)+' / 10';$('total').textContent=total;$('average').textContent=scores.length?Math.round(total/scores.length):'—';$('progress').style.width=(round/10*100)+'%'}
-function load(){current=deck[round];locked=false;$('artist').textContent=current[0];$('avatar').textContent=current[0].split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase();$('avatar').style.background='linear-gradient(135deg,hsl('+(round*43+120)+' 38% 42%),#222b42)';$('guess').value='';$('guess').disabled=false;$('submit').disabled=false;$('result').classList.add('hidden');update()}
+function load(){current=deck[round];locked=false;$('artist').textContent=current[0];$('avatar').textContent=current[0].split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase();$('avatar').style.background='linear-gradient(135deg,hsl('+(round*43+120)+' 38% 42%),#222b42)';if(getSpotifyTokens())loadSpotifyArtistImage(current[0]).catch(err=>setSpotifyStatus(err.message));$('guess').value='';$('guess').disabled=false;$('submit').disabled=false;$('result').classList.add('hidden');update()}
 function submit(){if(locked)return;let guess=Number($('guess').value);if(!Number.isFinite(guess)||guess<=0){$('guess').focus();return}locked=true;$('guess').disabled=true;$('submit').disabled=true;let actual=current[1],points=Math.max(0,Math.round(100*(1-Math.abs(Math.log(guess/actual))/Math.log(10))));total+=points;scores.push(points);$('points').textContent=points;$('scorebar').style.width=points+'%';$('verdict').textContent=points===100?'PERFECT GUESS!':points>=90?'INCREDIBLE!':points>=75?'NICE ESTIMATE!':points>=50?'NOT BAD!':'WAY OFF!';$('actual').textContent='Actual: '+actual.toFixed(2)+' million listeners';$('difference').textContent=(guess>actual?'You overshot':'You undershot')+' by '+(Math.abs(guess-actual)/actual*100).toFixed(1)+'%';$('result').classList.remove('hidden');$('next').textContent=round===9?'SEE FINAL SCORE →':'NEXT ARTIST →';update()}
 function next(){round++;if(round===10){$('game').classList.add('hidden');$('finish').classList.remove('hidden');$('progress').style.width='100%';$('final').textContent=total+'/1000';let avg=total/10;$('grade').textContent=avg>=90?'Elite chart knowledge.':avg>=75?'You really know your artists.':avg>=55?'Solid music knowledge.':avg>=35?'Keep studying those charts.':'The charts are full of surprises.';return}load()}
-$('submit').onclick=submit;$('guess').addEventListener('keydown',e=>{if(e.key==='Enter')submit()});$('next').onclick=next;$('again').onclick=start;start();
+$('submit').onclick=submit;$('guess').addEventListener('keydown',e=>{if(e.key==='Enter')submit()});$('next').onclick=next;$('again').onclick=start;$('spotifyConnect').onclick=()=>connectSpotify().catch(err=>setSpotifyStatus(err.message));start();initSpotify();
 </script></body></html>
