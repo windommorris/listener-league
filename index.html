@@ -39,7 +39,7 @@ const SPOTIFY_STATE_KEY = "ll_spotify_state";
 const SPOTIFY_VERIFIER_KEY = "ll_spotify_verifier";
 
 function base64url(bytes){
-  return btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
 }
 function randomString(size=64){
   const bytes = crypto.getRandomValues(new Uint8Array(size));
